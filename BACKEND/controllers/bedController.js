@@ -1,5 +1,4 @@
-const Bed = require('../models/Bed');
-const Patient = require('../models/Patient');
+const { Bed, Patient, Doctor, User } = require('../models');
 
 // @desc    Get all beds with filters
 // @route   GET /api/beds
@@ -7,19 +6,34 @@ const Patient = require('../models/Patient');
 const getBeds = async (req, res, next) => {
   try {
     const { wardType, status, floor } = req.query;
-    let query = {};
+    let where = {};
 
-    if (wardType) query.wardType = wardType;
-    if (status) query.status = status;
-    if (floor) query.floor = floor;
+    if (wardType) where.wardType = wardType;
+    if (status) where.status = status;
+    if (floor) where.floor = floor;
 
-    const beds = await Bed.find(query)
-      .populate('currentPatient', 'patientId name age gender phone bloodGroup admissionStatus')
-      .populate({
-        path: 'attendingDoctor',
-        populate: { path: 'user', select: 'name department avatar' },
-      })
-      .sort({ wardType: 1, bedNumber: 1 });
+    const beds = await Bed.findAll({
+      where,
+      include: [
+        {
+          model: Patient,
+          as: 'currentPatient',
+          attributes: ['id', 'patientId', 'name', 'age', 'gender', 'phone', 'bloodGroup', 'admissionStatus'],
+        },
+        {
+          model: Doctor,
+          as: 'attendingDoctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'department', 'avatar'],
+            },
+          ],
+        },
+      ],
+      order: [['wardType', 'ASC'], ['bedNumber', 'ASC']],
+    });
 
     res.json({
       success: true,
@@ -37,7 +51,7 @@ const getBeds = async (req, res, next) => {
 const allocateBed = async (req, res, next) => {
   try {
     const { patientId, doctorId, notes } = req.body;
-    const bed = await Bed.findById(req.params.id);
+    const bed = await Bed.findByPk(req.params.id);
 
     if (!bed) {
       return res.status(404).json({ success: false, message: 'Bed not found' });
@@ -47,30 +61,43 @@ const allocateBed = async (req, res, next) => {
       return res.status(400).json({ success: false, message: `Bed ${bed.bedNumber} is already occupied` });
     }
 
-    const patient = await Patient.findById(patientId);
+    const patient = await Patient.findByPk(patientId);
     if (!patient) {
       return res.status(404).json({ success: false, message: 'Patient not found' });
     }
 
     // Update bed
     bed.status = 'Occupied';
-    bed.currentPatient = patientId;
-    bed.attendingDoctor = doctorId || null;
+    bed.currentPatientId = patientId;
+    bed.attendingDoctorId = doctorId || null;
     bed.admittedAt = new Date();
     if (notes) bed.notes = notes;
     await bed.save();
 
     // Update patient's current bed & admission status
-    patient.currentBed = bed._id;
+    patient.currentBedId = bed.id;
     patient.admissionStatus = 'Inpatient';
     await patient.save();
 
-    const populated = await Bed.findById(bed._id)
-      .populate('currentPatient')
-      .populate({
-        path: 'attendingDoctor',
-        populate: { path: 'user', select: 'name' },
-      });
+    const populated = await Bed.findByPk(bed.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'currentPatient',
+        },
+        {
+          model: Doctor,
+          as: 'attendingDoctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name'],
+            },
+          ],
+        },
+      ],
+    });
 
     res.json({
       success: true,
@@ -87,21 +114,24 @@ const allocateBed = async (req, res, next) => {
 // @access  Private (Admin, Receptionist, Doctor)
 const dischargeBed = async (req, res, next) => {
   try {
-    const bed = await Bed.findById(req.params.id);
+    const bed = await Bed.findByPk(req.params.id);
     if (!bed) {
       return res.status(404).json({ success: false, message: 'Bed not found' });
     }
 
-    if (bed.currentPatient) {
-      await Patient.findByIdAndUpdate(bed.currentPatient, {
-        currentBed: null,
-        admissionStatus: 'Discharged',
-      });
+    if (bed.currentPatientId) {
+      await Patient.update(
+        {
+          currentBedId: null,
+          admissionStatus: 'Discharged',
+        },
+        { where: { id: bed.currentPatientId } }
+      );
     }
 
     bed.status = 'Available';
-    bed.currentPatient = null;
-    bed.attendingDoctor = null;
+    bed.currentPatientId = null;
+    bed.attendingDoctorId = null;
     bed.admittedAt = null;
     await bed.save();
 
@@ -120,25 +150,26 @@ const dischargeBed = async (req, res, next) => {
 // @access  Private
 const getWardStats = async (req, res, next) => {
   try {
-    const totalBeds = await Bed.countDocuments();
-    const occupiedBeds = await Bed.countDocuments({ status: 'Occupied' });
-    const availableBeds = await Bed.countDocuments({ status: 'Available' });
-    const maintenanceBeds = await Bed.countDocuments({ status: 'Sanitizing / Maintenance' });
+    const totalBeds = await Bed.count();
+    const occupiedBeds = await Bed.count({ where: { status: 'Occupied' } });
+    const availableBeds = await Bed.count({ where: { status: 'Available' } });
+    const maintenanceBeds = await Bed.count({ where: { status: 'Sanitizing / Maintenance' } });
 
-    const wardBreakdown = await Bed.aggregate([
-      {
-        $group: {
-          _id: '$wardType',
-          total: { $sum: 1 },
-          occupied: {
-            $sum: { $cond: [{ $eq: ['$status', 'Occupied'] }, 1, 0] },
-          },
-          available: {
-            $sum: { $cond: [{ $eq: ['$status', 'Available'] }, 1, 0] },
-          },
-        },
-      },
-    ]);
+    const beds = await Bed.findAll();
+    const wardBreakdown = {};
+    beds.forEach((bed) => {
+      if (!wardBreakdown[bed.wardType]) {
+        wardBreakdown[bed.wardType] = { total: 0, occupied: 0, available: 0 };
+      }
+      wardBreakdown[bed.wardType].total++;
+      if (bed.status === 'Occupied') wardBreakdown[bed.wardType].occupied++;
+      if (bed.status === 'Available') wardBreakdown[bed.wardType].available++;
+    });
+
+    const wardBreakdownArray = Object.entries(wardBreakdown).map(([wardType, stats]) => ({
+      _id: wardType,
+      ...stats,
+    }));
 
     const occupancyRate = totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
 
@@ -150,7 +181,7 @@ const getWardStats = async (req, res, next) => {
         availableBeds,
         maintenanceBeds,
         occupancyRate,
-        wardBreakdown,
+        wardBreakdown: wardBreakdownArray,
       },
     });
   } catch (error) {

@@ -1,50 +1,62 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const MedicalFileSchema = new mongoose.Schema(
+const MedicalFile = sequelize.define(
+  'MedicalFile',
   {
-    patient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Patient',
-      required: true,
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
     },
-    doctor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Doctor',
+    patientId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: 'patients',
+        key: 'id',
+      },
+    },
+    doctorId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'doctors',
+        key: 'id',
+      },
     },
     title: {
-      type: String,
-      required: true,
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
     },
     category: {
-      type: String,
-      enum: ['Lab Report', 'X-Ray / MRI Scan', 'Discharge Summary', 'Prescription Copy', 'Insurance Doc', 'Other'],
-      default: 'Lab Report',
+      type: DataTypes.ENUM('Lab Report', 'X-Ray / MRI Scan', 'Discharge Summary', 'Prescription Copy', 'Insurance Doc', 'Other'),
+      defaultValue: 'Lab Report',
     },
     fileUrl: {
-      type: String,
-      required: true,
+      type: DataTypes.STRING,
+      allowNull: false,
     },
     cloudinaryPublicId: {
-      type: String,
-      default: '',
+      type: DataTypes.STRING,
+      defaultValue: '',
     },
     fileSize: {
-      type: Number,
-      default: 0,
+      type: DataTypes.INTEGER,
+      defaultValue: 0,
     },
     fileFormat: {
-      type: String,
-      default: 'image/jpeg',
+      type: DataTypes.STRING,
+      defaultValue: 'image/jpeg',
     },
     notes: {
-      type: String,
-      default: '',
+      type: DataTypes.TEXT,
+      defaultValue: '',
     },
   },
   {
     timestamps: true,
+    tableName: 'medical_files',
   }
 );
 
-module.exports = mongoose.model('MedicalFile', MedicalFileSchema);
+module.exports = MedicalFile;

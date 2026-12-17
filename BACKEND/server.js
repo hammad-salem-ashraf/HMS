@@ -2,7 +2,7 @@ const express = require('express');
 const dotenv = require('dotenv');
 const cors = require('cors');
 const morgan = require('morgan');
-const connectDB = require('./config/db');
+const { sequelize, connectWithRetry } = require('./config/db');
 const errorHandler = require('./middlewares/errorHandler');
 const seedData = require('./seeders/seedData');
 
@@ -12,8 +12,15 @@ dotenv.config();
 // Fail fast if the JWT secret is missing in production
 require('./config/jwt').getJwtSecret();
 
-// Connect to MongoDB (retries until reachable), then seed demo data on first run
-connectDB.connectWithRetry(seedData);
+// Import models to ensure they are registered before sync
+const models = require('./models');
+
+// Connect to MySQL (retries until reachable), then sync tables and seed demo data on first run
+connectWithRetry(async () => {
+  await models.sequelize.sync({ alter: true });
+  console.log('[Database Sync]: All tables synced successfully');
+  await seedData();
+});
 
 const app = express();
 

@@ -1,5 +1,5 @@
-const Doctor = require('../models/Doctor');
-const User = require('../models/User');
+const { Doctor, User } = require('../models');
+const { Op } = require('sequelize');
 
 // @desc    Get all doctors with filters
 // @route   GET /api/doctors
@@ -7,17 +7,26 @@ const User = require('../models/User');
 const getAllDoctors = async (req, res, next) => {
   try {
     const { specialty, department, search } = req.query;
-    let query = {};
+    let where = {};
 
     if (specialty) {
-      query.specialty = { $regex: specialty, $options: 'i' };
+      where.specialty = { [Op.like]: `%${specialty}%` };
     }
 
     if (department) {
-      query.department = { $regex: department, $options: 'i' };
+      where.department = { [Op.like]: `%${department}%` };
     }
 
-    let doctors = await Doctor.find(query).populate('user', 'name email phone avatar status department');
+    let doctors = await Doctor.findAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'phone', 'avatar', 'status', 'department'],
+        },
+      ],
+    });
 
     if (search) {
       doctors = doctors.filter((doc) => {
@@ -48,7 +57,15 @@ const getAllDoctors = async (req, res, next) => {
 // @access  Public
 const getDoctorById = async (req, res, next) => {
   try {
-    const doctor = await Doctor.findById(req.params.id).populate('user', 'name email phone avatar status department');
+    const doctor = await Doctor.findByPk(req.params.id, {
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'phone', 'avatar', 'status', 'department'],
+        },
+      ],
+    });
     if (!doctor) {
       return res.status(404).json({ success: false, message: 'Doctor not found' });
     }
@@ -99,7 +116,7 @@ const createDoctor = async (req, res, next) => {
 
     // Create doctor profile
     const doctor = await Doctor.create({
-      user: user._id,
+      userId: user.id,
       specialty,
       qualifications: qualifications || ['MBBS', 'MD'],
       experienceYears: experienceYears || 5,
@@ -117,7 +134,15 @@ const createDoctor = async (req, res, next) => {
       ],
     });
 
-    const populatedDoctor = await Doctor.findById(doctor._id).populate('user', 'name email phone avatar department status');
+    const populatedDoctor = await Doctor.findByPk(doctor.id, {
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'phone', 'avatar', 'department', 'status'],
+        },
+      ],
+    });
 
     res.status(201).json({
       success: true,
@@ -134,7 +159,7 @@ const createDoctor = async (req, res, next) => {
 // @access  Private (Admin, Doctor)
 const updateDoctor = async (req, res, next) => {
   try {
-    const doctor = await Doctor.findById(req.params.id);
+    const doctor = await Doctor.findByPk(req.params.id);
     if (!doctor) {
       return res.status(404).json({ success: false, message: 'Doctor not found' });
     }
@@ -162,15 +187,26 @@ const updateDoctor = async (req, res, next) => {
 
     // If name or phone or avatar provided, update user model
     if (req.body.name || req.body.phone || req.body.avatar) {
-      await User.findByIdAndUpdate(doctor.user, {
-        ...(req.body.name && { name: req.body.name }),
-        ...(req.body.phone && { phone: req.body.phone }),
-        ...(req.body.avatar && { avatar: req.body.avatar }),
-        ...(req.body.avatarPublicId && { avatarPublicId: req.body.avatarPublicId }),
-      });
+      await User.update(
+        {
+          ...(req.body.name && { name: req.body.name }),
+          ...(req.body.phone && { phone: req.body.phone }),
+          ...(req.body.avatar && { avatar: req.body.avatar }),
+          ...(req.body.avatarPublicId && { avatarPublicId: req.body.avatarPublicId }),
+        },
+        { where: { id: doctor.userId } }
+      );
     }
 
-    const updated = await Doctor.findById(doctor._id).populate('user', 'name email phone avatar department status');
+    const updated = await Doctor.findByPk(doctor.id, {
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'email', 'phone', 'avatar', 'department', 'status'],
+        },
+      ],
+    });
 
     res.json({
       success: true,
@@ -187,13 +223,19 @@ const updateDoctor = async (req, res, next) => {
 // @access  Public
 const getSpecialties = async (req, res, next) => {
   try {
-    const specialties = await Doctor.distinct('specialty');
-    const departments = await Doctor.distinct('department');
+    const specialties = await Doctor.findAll({
+      attributes: ['specialty'],
+      group: ['specialty'],
+    });
+    const departments = await Doctor.findAll({
+      attributes: ['department'],
+      group: ['department'],
+    });
     res.json({
       success: true,
       data: {
-        specialties,
-        departments,
+        specialties: specialties.map((s) => s.specialty),
+        departments: departments.map((d) => d.department),
       },
     });
   } catch (error) {

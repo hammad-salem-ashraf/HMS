@@ -1,84 +1,102 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const PatientSchema = new mongoose.Schema(
+const Patient = sequelize.define(
+  'Patient',
   {
-    user: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
+    userId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'users',
+        key: 'id',
+      },
     },
     patientId: {
-      type: String,
+      type: DataTypes.STRING,
+      allowNull: false,
       unique: true,
-      required: true,
     },
     name: {
-      type: String,
-      required: [true, 'Patient name is required'],
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Patient name is required' },
+      },
     },
     age: {
-      type: Number,
-      required: [true, 'Patient age is required'],
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Patient age is required' },
+      },
     },
     gender: {
-      type: String,
-      enum: ['Male', 'Female', 'Other'],
-      required: true,
+      type: DataTypes.ENUM('Male', 'Female', 'Other'),
+      allowNull: false,
     },
     bloodGroup: {
-      type: String,
-      enum: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'],
-      default: 'Unknown',
+      type: DataTypes.ENUM('A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'),
+      defaultValue: 'Unknown',
     },
     phone: {
-      type: String,
-      required: [true, 'Phone number is required'],
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Phone number is required' },
+      },
     },
     email: {
-      type: String,
-      trim: true,
-      lowercase: true,
+      type: DataTypes.STRING,
     },
     address: {
-      type: String,
-      default: 'Not specified',
+      type: DataTypes.STRING,
+      defaultValue: 'Not specified',
     },
     emergencyContact: {
-      name: { type: String, default: '' },
-      relation: { type: String, default: '' },
-      phone: { type: String, default: '' },
+      type: DataTypes.JSON,
+      defaultValue: {
+        name: '',
+        relation: '',
+        phone: '',
+      },
     },
     allergies: {
-      type: [String],
-      default: [],
+      type: DataTypes.JSON,
+      defaultValue: [],
     },
     chronicConditions: {
-      type: [String],
-      default: [],
+      type: DataTypes.JSON,
+      defaultValue: [],
     },
     insuranceProvider: {
-      type: String,
-      default: 'Self Pay',
+      type: DataTypes.STRING,
+      defaultValue: 'Self Pay',
     },
     policyNumber: {
-      type: String,
-      default: '',
+      type: DataTypes.STRING,
+      defaultValue: '',
     },
     admissionStatus: {
-      type: String,
-      enum: ['Outpatient', 'Inpatient', 'Discharged', 'Emergency'],
-      default: 'Outpatient',
+      type: DataTypes.ENUM('Outpatient', 'Inpatient', 'Discharged', 'Emergency'),
+      defaultValue: 'Outpatient',
     },
-    currentBed: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Bed',
-      default: null,
+    currentBedId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'beds',
+        key: 'id',
+      },
     },
   },
   {
     timestamps: true,
+    tableName: 'patients',
   }
 );
 
-module.exports = mongoose.model('Patient', PatientSchema);
+module.exports = Patient;

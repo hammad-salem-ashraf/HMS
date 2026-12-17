@@ -1,50 +1,61 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const DoctorSchema = new mongoose.Schema(
+const Doctor = sequelize.define(
+  'Doctor',
   {
-    user: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
+    userId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: 'users',
+        key: 'id',
+      },
     },
     specialty: {
-      type: String,
-      required: [true, 'Specialty is required'],
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Specialty is required' },
+      },
     },
     qualifications: {
-      type: [String],
-      default: ['MBBS', 'MD'],
+      type: DataTypes.JSON,
+      defaultValue: ['MBBS', 'MD'],
     },
     experienceYears: {
-      type: Number,
-      default: 5,
+      type: DataTypes.INTEGER,
+      defaultValue: 5,
     },
     department: {
-      type: String,
-      required: true,
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
     },
     consultationFee: {
-      type: Number,
-      required: true,
-      default: 50,
+      type: DataTypes.FLOAT,
+      allowNull: false,
+      defaultValue: 50,
     },
     biography: {
-      type: String,
-      default: 'Experienced medical specialist dedicated to evidence-based healthcare and patient wellness.',
+      type: DataTypes.TEXT,
+      defaultValue: 'Experienced medical specialist dedicated to evidence-based healthcare and patient wellness.',
     },
     roomNumber: {
-      type: String,
-      default: 'OPD-101',
+      type: DataTypes.STRING,
+      defaultValue: 'OPD-101',
     },
     availableDays: {
-      type: [String],
-      default: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+      type: DataTypes.JSON,
+      defaultValue: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
     },
     availableTimeSlots: {
-      type: [String],
-      default: [
+      type: DataTypes.JSON,
+      defaultValue: [
         '09:00 AM - 10:00 AM',
         '10:00 AM - 11:00 AM',
         '11:00 AM - 12:00 PM',
@@ -54,19 +65,22 @@ const DoctorSchema = new mongoose.Schema(
       ],
     },
     rating: {
-      type: Number,
-      default: 4.8,
-      min: 1,
-      max: 5,
+      type: DataTypes.FLOAT,
+      defaultValue: 4.8,
+      validate: {
+        min: 1,
+        max: 5,
+      },
     },
     totalPatientsTreated: {
-      type: Number,
-      default: 120,
+      type: DataTypes.INTEGER,
+      defaultValue: 120,
     },
   },
   {
     timestamps: true,
+    tableName: 'doctors',
   }
 );
 
-module.exports = mongoose.model('Doctor', DoctorSchema);
+module.exports = Doctor;

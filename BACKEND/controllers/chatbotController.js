@@ -1,11 +1,6 @@
-const Patient = require('../models/Patient');
-const Doctor = require('../models/Doctor');
-const Appointment = require('../models/Appointment');
-const Bed = require('../models/Bed');
-const Invoice = require('../models/Invoice');
-const Prescription = require('../models/Prescription');
+const { Patient, Doctor, Appointment, Bed, Invoice, Prescription, User } = require('../models');
 
-// @desc    Process Chatbot AI query with live MongoDB context and Gemini AI
+// @desc    Process Chatbot AI query with live MySQL context and Gemini AI
 // @route   POST /api/chatbot/query
 // @access  Public / Protected
 const processChatQuery = async (req, res, next) => {
@@ -26,16 +21,94 @@ const processChatQuery = async (req, res, next) => {
 
     // 1. Fetch live comprehensive hospital database context
     const [patients, doctors, appointments, beds, invoices, prescriptions] = await Promise.all([
-      Patient.find().select('patientId name age gender bloodGroup phone email address allergies chronicConditions insuranceProvider admissionStatus').limit(50),
-      Doctor.find().populate('user', 'name email phone avatar department status').limit(20),
-      Appointment.find()
-        .populate('patient', 'name patientId phone')
-        .populate({ path: 'doctor', populate: { path: 'user', select: 'name' } })
-        .sort({ appointmentDate: -1 })
-        .limit(30),
-      Bed.find().populate('currentPatient', 'name patientId').populate({ path: 'attendingDoctor', populate: { path: 'user', select: 'name' } }),
-      Invoice.find().populate('patient', 'name patientId').sort({ issueDate: -1 }).limit(30),
-      Prescription.find().populate('patient', 'name patientId').populate({ path: 'doctor', populate: { path: 'user', select: 'name' } }).limit(20),
+      Patient.findAll({
+        attributes: ['patientId', 'name', 'age', 'gender', 'bloodGroup', 'phone', 'email', 'address', 'allergies', 'chronicConditions', 'insuranceProvider', 'admissionStatus', 'policyNumber'],
+        limit: 50,
+      }),
+      Doctor.findAll({
+        include: [
+          {
+            model: User,
+            as: 'user',
+            attributes: ['id', 'name', 'email', 'phone', 'avatar', 'department', 'status'],
+          },
+        ],
+        limit: 20,
+      }),
+      Appointment.findAll({
+        include: [
+          {
+            model: Patient,
+            as: 'patient',
+            attributes: ['id', 'name', 'patientId', 'phone'],
+          },
+          {
+            model: Doctor,
+            as: 'doctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name'],
+              },
+            ],
+          },
+        ],
+        order: [['appointmentDate', 'DESC']],
+        limit: 30,
+      }),
+      Bed.findAll({
+        include: [
+          {
+            model: Patient,
+            as: 'currentPatient',
+            attributes: ['id', 'name', 'patientId'],
+          },
+          {
+            model: Doctor,
+            as: 'attendingDoctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name'],
+              },
+            ],
+          },
+        ],
+      }),
+      Invoice.findAll({
+        include: [
+          {
+            model: Patient,
+            as: 'patient',
+            attributes: ['id', 'name', 'patientId'],
+          },
+        ],
+        order: [['issueDate', 'DESC']],
+        limit: 30,
+      }),
+      Prescription.findAll({
+        include: [
+          {
+            model: Patient,
+            as: 'patient',
+            attributes: ['id', 'name', 'patientId'],
+          },
+          {
+            model: Doctor,
+            as: 'doctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name'],
+              },
+            ],
+          },
+        ],
+        limit: 20,
+      }),
     ]);
 
     // Format doctors summary
@@ -116,7 +189,7 @@ const processChatQuery = async (req, res, next) => {
 
     // 2. Build AI System Instruction with Ground Truth Database Context
     const systemPrompt = `You are "CarePulse AI", the intelligent clinical medical assistant for CarePulse Hospital Management System.
-You have real-time live access to the hospital's MongoDB database. Your job is to answer user queries accurately, concisely, and professionally using the live database snapshot below.
+You have real-time live access to the hospital's MySQL database. Your job is to answer user queries accurately, concisely, and professionally using the live database snapshot below.
 
 ### LIVE DATABASE SNAPSHOT:
 1. **DOCTORS & SPECIALISTS (${doctorsSummary.length} on roster)**:

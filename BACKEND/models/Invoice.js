@@ -1,91 +1,96 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const InvoiceItemSchema = new mongoose.Schema({
-  description: { type: String, required: true },
-  category: {
-    type: String,
-    enum: ['Consultation', 'Lab Test', 'Room / Bed', 'Medicines', 'Surgery / Procedure', 'Nursing / Care', 'Other'],
-    default: 'Consultation',
-  },
-  quantity: { type: Number, default: 1 },
-  unitPrice: { type: Number, required: true },
-  total: { type: Number, required: true },
-});
-
-const InvoiceSchema = new mongoose.Schema(
+const Invoice = sequelize.define(
+  'Invoice',
   {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
     invoiceNumber: {
-      type: String,
+      type: DataTypes.STRING,
+      allowNull: false,
       unique: true,
-      required: true,
     },
-    patient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Patient',
-      required: true,
+    patientId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: 'patients',
+        key: 'id',
+      },
     },
-    doctor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Doctor',
+    doctorId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'doctors',
+        key: 'id',
+      },
     },
-    items: [InvoiceItemSchema],
+    items: {
+      type: DataTypes.JSON,
+      defaultValue: [],
+    },
     subTotal: {
-      type: Number,
-      required: true,
-      default: 0,
+      type: DataTypes.FLOAT,
+      allowNull: false,
+      defaultValue: 0,
     },
     discountPercent: {
-      type: Number,
-      default: 0,
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
     },
     taxPercent: {
-      type: Number,
-      default: 5,
+      type: DataTypes.FLOAT,
+      defaultValue: 5,
     },
     totalAmount: {
-      type: Number,
-      required: true,
-      default: 0,
+      type: DataTypes.FLOAT,
+      allowNull: false,
+      defaultValue: 0,
     },
     paidAmount: {
-      type: Number,
-      default: 0,
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
     },
     balanceAmount: {
-      type: Number,
-      default: 0,
+      type: DataTypes.FLOAT,
+      defaultValue: 0,
     },
     paymentStatus: {
-      type: String,
-      enum: ['Paid', 'Partially Paid', 'Unpaid'],
-      default: 'Unpaid',
+      type: DataTypes.ENUM('Paid', 'Partially Paid', 'Unpaid'),
+      defaultValue: 'Unpaid',
     },
     paymentMethod: {
-      type: String,
-      enum: ['Cash', 'Credit Card', 'Debit Card', 'UPI / Online', 'Health Insurance', 'Pending'],
-      default: 'Pending',
+      type: DataTypes.ENUM('Cash', 'Credit Card', 'Debit Card', 'UPI / Online', 'Health Insurance', 'Pending'),
+      defaultValue: 'Pending',
     },
     insuranceClaimDetails: {
-      provider: String,
-      claimId: String,
-      approvedAmount: Number,
+      type: DataTypes.JSON,
+      defaultValue: {
+        provider: null,
+        claimId: null,
+        approvedAmount: null,
+      },
     },
     issueDate: {
-      type: Date,
-      default: Date.now,
+      type: DataTypes.DATE,
+      defaultValue: DataTypes.NOW,
     },
     dueDate: {
-      type: Date,
-      default: () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      type: DataTypes.DATE,
     },
     notes: {
-      type: String,
-      default: 'Thank you for choosing CarePulse Hospital.',
+      type: DataTypes.TEXT,
+      defaultValue: 'Thank you for choosing CarePulse Hospital.',
     },
   },
   {
     timestamps: true,
+    tableName: 'invoices',
   }
 );
 
-module.exports = mongoose.model('Invoice', InvoiceSchema);
+module.exports = Invoice;

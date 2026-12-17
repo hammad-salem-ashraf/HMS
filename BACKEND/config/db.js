@@ -1,35 +1,70 @@
-const mongoose = require('mongoose');
+const { Sequelize } = require('sequelize');
 
 const RETRY_DELAY_MS = 15000;
 
-const connectDB = async () => {
-  const mongoURI = process.env.MONGODB_URI || 'mongodb://localhost:27017/carepulse_hms';
+const DB_NAME = process.env.DB_NAME || 'carepulse_hms';
+const DB_USER = process.env.DB_USER || 'root';
+const DB_PASSWORD = process.env.DB_PASSWORD || '';
+const DB_HOST = process.env.DB_HOST || 'localhost';
+const DB_PORT = process.env.DB_PORT || 3306;
+
+// Create connection without database to potentially create it
+const sequelizeWithoutDB = new Sequelize('', DB_USER, DB_PASSWORD, {
+  host: DB_HOST,
+  port: DB_PORT,
+  dialect: 'mysql',
+  logging: false,
+});
+
+// Main connection with database
+const sequelize = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
+  host: DB_HOST,
+  port: DB_PORT,
+  dialect: 'mysql',
+  logging: process.env.NODE_ENV !== 'production' ? console.log : false,
+  pool: {
+    max: 5,
+    min: 0,
+    acquire: 30000,
+    idle: 10000,
+  },
+});
+
+const createDatabaseIfNotExists = async () => {
   try {
-    const conn = await mongoose.connect(mongoURI, {
-      serverSelectionTimeoutMS: 5000,
-    });
-    console.log(`[MongoDB Connected]: ${conn.connection.host}`);
+    await sequelizeWithoutDB.query(`CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\``);
+    console.log(`[MySQL]: Database '${DB_NAME}' checked/created successfully`);
+  } catch (error) {
+    console.warn(`[MySQL Warning]: Could not create database: ${error.message}`);
+  }
+};
+
+const connectDB = async () => {
+  try {
+    // First ensure database exists
+    await createDatabaseIfNotExists();
+    
+    // Then connect to the specific database
+    await sequelize.authenticate();
+    console.log(`[MySQL Connected]: ${sequelize.config.host}:${sequelize.config.port}/${sequelize.config.database}`);
     return true;
   } catch (error) {
-    // Log only the host: the full URI contains the database password
-    const host = mongoURI.replace(/^mongodb(\+srv)?:\/\/([^@]*@)?/, '').split('/')[0];
-    console.warn(`[MongoDB Warning]: Could not connect to MongoDB at ${host} (${error.message}).`);
-    console.warn(`[HMS Notice]: Ensure MongoDB is running on your system or provide a valid MONGODB_URI in BACKEND/.env (e.g. MongoDB Atlas).`);
+    console.warn(`[MySQL Warning]: Could not connect to MySQL at ${sequelize.config.host}:${sequelize.config.port} (${error.message}).`);
+    console.warn(`[HMS Notice]: Ensure MySQL is running on your system or provide valid DB credentials in BACKEND/.env.`);
     return false;
   }
 };
 
 /**
- * Keep retrying until the database is reachable (e.g. Atlas IP access list still
- * propagating), then run onConnected once. The HTTP server keeps running meanwhile.
+ * Keep retrying until the database is reachable, then run onConnected once.
+ * The HTTP server keeps running meanwhile.
  */
 const connectWithRetry = async (onConnected) => {
   while (!(await connectDB())) {
-    console.warn(`[HMS Notice]: Retrying MongoDB connection in ${RETRY_DELAY_MS / 1000}s...`);
+    console.warn(`[HMS Notice]: Retrying MySQL connection in ${RETRY_DELAY_MS / 1000}s...`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
   }
   if (onConnected) await onConnected();
 };
 
-module.exports = connectDB;
-module.exports.connectWithRetry = connectWithRetry;
+module.exports = { sequelize, connectDB, connectWithRetry };

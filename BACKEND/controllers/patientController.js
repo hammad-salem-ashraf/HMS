@@ -1,8 +1,5 @@
-const Patient = require('../models/Patient');
-const Appointment = require('../models/Appointment');
-const Prescription = require('../models/Prescription');
-const Invoice = require('../models/Invoice');
-const MedicalFile = require('../models/MedicalFile');
+const { Patient, Appointment, Prescription, Invoice, MedicalFile, Bed, User } = require('../models');
+const { Op } = require('sequelize');
 
 // @desc    Get all patients with search & filter
 // @route   GET /api/patients
@@ -10,28 +7,36 @@ const MedicalFile = require('../models/MedicalFile');
 const getAllPatients = async (req, res, next) => {
   try {
     const { search, bloodGroup, admissionStatus } = req.query;
-    let query = {};
+    let where = {};
 
     if (bloodGroup) {
-      query.bloodGroup = bloodGroup;
+      where.bloodGroup = bloodGroup;
     }
 
     if (admissionStatus) {
-      query.admissionStatus = admissionStatus;
+      where.admissionStatus = admissionStatus;
     }
 
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { patientId: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
+      where[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { patientId: { [Op.like]: `%${search}%` } },
+        { phone: { [Op.like]: `%${search}%` } },
+        { email: { [Op.like]: `%${search}%` } },
       ];
     }
 
-    const patients = await Patient.find(query)
-      .populate('currentBed', 'bedNumber wardType roomNumber')
-      .sort({ createdAt: -1 });
+    const patients = await Patient.findAll({
+      where,
+      include: [
+        {
+          model: Bed,
+          as: 'currentBed',
+          attributes: ['id', 'bedNumber', 'wardType', 'roomNumber'],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
 
     res.json({
       success: true,
@@ -48,9 +53,20 @@ const getAllPatients = async (req, res, next) => {
 // @access  Private
 const getPatientById = async (req, res, next) => {
   try {
-    const patient = await Patient.findById(req.params.id)
-      .populate('currentBed', 'bedNumber wardType roomNumber dailyRate')
-      .populate('user', 'avatar email');
+    const patient = await Patient.findByPk(req.params.id, {
+      include: [
+        {
+          model: Bed,
+          as: 'currentBed',
+          attributes: ['id', 'bedNumber', 'wardType', 'roomNumber', 'dailyRate'],
+        },
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'avatar', 'email'],
+        },
+      ],
+    });
 
     if (!patient) {
       return res.status(404).json({ success: false, message: 'Patient record not found' });
@@ -86,7 +102,7 @@ const createPatient = async (req, res, next) => {
       admissionStatus,
     } = req.body;
 
-    const count = await Patient.countDocuments();
+    const count = await Patient.count();
     const patientId = `PAT-${String(count + 101).padStart(4, '0')}`;
 
     const patient = await Patient.create({
@@ -121,15 +137,14 @@ const createPatient = async (req, res, next) => {
 // @access  Private
 const updatePatient = async (req, res, next) => {
   try {
-    let patient = await Patient.findById(req.params.id);
+    let patient = await Patient.findByPk(req.params.id);
     if (!patient) {
       return res.status(404).json({ success: false, message: 'Patient not found' });
     }
 
-    patient = await Patient.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    await patient.update(req.body);
+
+    await patient.reload();
 
     res.json({
       success: true,
@@ -149,21 +164,49 @@ const getPatientHistory = async (req, res, next) => {
     const patientId = req.params.id;
 
     const [patient, appointments, prescriptions, invoices, medicalFiles] = await Promise.all([
-      Patient.findById(patientId),
-      Appointment.find({ patient: patientId })
-        .populate({
-          path: 'doctor',
-          populate: { path: 'user', select: 'name avatar' },
-        })
-        .sort({ appointmentDate: -1 }),
-      Prescription.find({ patient: patientId })
-        .populate({
-          path: 'doctor',
-          populate: { path: 'user', select: 'name avatar specialty' },
-        })
-        .sort({ createdAt: -1 }),
-      Invoice.find({ patient: patientId }).sort({ issueDate: -1 }),
-      MedicalFile.find({ patient: patientId }).sort({ createdAt: -1 }),
+      Patient.findByPk(patientId),
+      Appointment.findAll({
+        where: { patientId },
+        include: [
+          {
+            model: Doctor,
+            as: 'doctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name', 'avatar'],
+              },
+            ],
+          },
+        ],
+        order: [['appointmentDate', 'DESC']],
+      }),
+      Prescription.findAll({
+        where: { patientId },
+        include: [
+          {
+            model: Doctor,
+            as: 'doctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name', 'avatar', 'department'],
+              },
+            ],
+          },
+        ],
+        order: [['createdAt', 'DESC']],
+      }),
+      Invoice.findAll({
+        where: { patientId },
+        order: [['issueDate', 'DESC']],
+      }),
+      MedicalFile.findAll({
+        where: { patientId },
+        order: [['createdAt', 'DESC']],
+      }),
     ]);
 
     if (!patient) {

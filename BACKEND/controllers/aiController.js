@@ -1,6 +1,5 @@
 const { uploadToCloudinary } = require('../config/cloudinary');
-const MedicalFile = require('../models/MedicalFile');
-const Patient = require('../models/Patient');
+const { MedicalFile, Patient } = require('../models');
 
 /**
  * @desc    Analyze a Medical Scan (X-Ray, CT, MRI, Ultrasound) with Gemini Multimodal Vision AI
@@ -69,7 +68,7 @@ const analyzeMedicalScan = async (req, res) => {
     // Fetch patient info if available for clinical context
     let patientDetails = null;
     if (patientId) {
-      patientDetails = await Patient.findById(patientId);
+      patientDetails = await Patient.findByPk(patientId);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -265,11 +264,11 @@ Analyze this medical image with rigorous clinical precision and respond in STRIC
     if (patientId && fileUrl) {
       try {
         await MedicalFile.create({
-          patient: patientId,
+          patientId: patientId,
           title: `AI Scan Analysis: ${scanCategory}`,
           category: 'X-Ray / Scan',
           fileUrl: fileUrl,
-          fileType: 'image/jpeg',
+          fileFormat: 'image/jpeg',
           notes: `[AI Diagnostic Summary]: ${aiReport.primaryImpression}`,
         });
       } catch (saveErr) {

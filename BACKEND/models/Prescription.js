@@ -1,98 +1,107 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const MedicineItemSchema = new mongoose.Schema({
-  name: { type: String, required: true },
-  dosage: { type: String, required: true }, // e.g. "500mg"
-  frequency: { type: String, required: true }, // e.g. "1-0-1 (After Food)"
-  duration: { type: String, required: true }, // e.g. "5 Days"
-  instructions: { type: String, default: 'Take with plenty of water' },
-});
-
-const VitalsSchema = new mongoose.Schema({
-  bloodPressure: { type: String, default: '120/80 mmHg' },
-  heartRate: { type: String, default: '72 bpm' },
-  temperature: { type: String, default: '98.6 °F' },
-  spO2: { type: String, default: '99%' },
-  weight: { type: String, default: '70 kg' },
-  height: { type: String, default: '175 cm' },
-});
-
-const PrescriptionSchema = new mongoose.Schema(
+const Prescription = sequelize.define(
+  'Prescription',
   {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
     prescriptionId: {
-      type: String,
+      type: DataTypes.STRING,
+      allowNull: false,
       unique: true,
-      required: true,
     },
-    appointment: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Appointment',
+    appointmentId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'appointments',
+        key: 'id',
+      },
     },
-    patient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Patient',
-      required: true,
+    patientId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: 'patients',
+        key: 'id',
+      },
     },
-    doctor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Doctor',
-      required: true,
+    doctorId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: 'doctors',
+        key: 'id',
+      },
     },
     vitals: {
-      type: VitalsSchema,
-      default: () => ({}),
+      type: DataTypes.JSON,
+      defaultValue: {
+        bloodPressure: '120/80 mmHg',
+        heartRate: '72 bpm',
+        temperature: '98.6 °F',
+        spO2: '99%',
+        weight: '70 kg',
+        height: '175 cm',
+      },
     },
     diagnosis: {
-      type: String,
-      required: [true, 'Diagnosis is required'],
+      type: DataTypes.TEXT,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Diagnosis is required' },
+      },
     },
     symptomsObserved: {
-      type: [String],
-      default: [],
+      type: DataTypes.JSON,
+      defaultValue: [],
     },
-    medicines: [MedicineItemSchema],
+    medicines: {
+      type: DataTypes.JSON,
+      defaultValue: [],
+    },
     labTestsRecommended: {
-      type: [String],
-      default: [],
+      type: DataTypes.JSON,
+      defaultValue: [],
     },
     dietaryAdvice: {
-      type: String,
-      default: 'Eat balanced meals, avoid oily foods and stay hydrated.',
+      type: DataTypes.TEXT,
+      defaultValue: 'Eat balanced meals, avoid oily foods and stay hydrated.',
     },
     doctorNotes: {
-      type: String,
-      default: '',
+      type: DataTypes.TEXT,
+      defaultValue: '',
     },
     followUpDate: {
-      type: Date,
+      type: DataTypes.DATE,
     },
-    attachments: [
-      {
-        title: String,
-        url: String,
-        publicId: String,
-      },
-    ],
+    attachments: {
+      type: DataTypes.JSON,
+      defaultValue: [],
+    },
     dispenseStatus: {
-      type: String,
-      enum: ['Pending', 'Dispensed', 'Partially Dispensed'],
-      default: 'Pending',
+      type: DataTypes.ENUM('Pending', 'Dispensed', 'Partially Dispensed'),
+      defaultValue: 'Pending',
     },
     dispensedAt: {
-      type: Date,
+      type: DataTypes.DATE,
     },
     dispensedBy: {
-      type: String,
-      default: '',
+      type: DataTypes.STRING,
+      defaultValue: '',
     },
     pharmacyNotes: {
-      type: String,
-      default: '',
+      type: DataTypes.TEXT,
+      defaultValue: '',
     },
   },
   {
     timestamps: true,
+    tableName: 'prescriptions',
   }
 );
 
-module.exports = mongoose.model('Prescription', PrescriptionSchema);
+module.exports = Prescription;

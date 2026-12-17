@@ -1,5 +1,4 @@
-const Invoice = require('../models/Invoice');
-const Patient = require('../models/Patient');
+const { Invoice, Patient, Doctor, User } = require('../models');
 
 // @desc    Get all invoices with filters
 // @route   GET /api/billing/invoices
@@ -7,23 +6,38 @@ const Patient = require('../models/Patient');
 const getInvoices = async (req, res, next) => {
   try {
     const { patientId, paymentStatus, search } = req.query;
-    let query = {};
+    let where = {};
 
     if (req.user && req.user.role === 'Patient') {
-      const pat = await Patient.findOne({ user: req.user._id });
-      if (pat) query.patient = pat._id;
+      const pat = await Patient.findOne({ where: { userId: req.user.id } });
+      if (pat) where.patientId = pat.id;
     }
 
-    if (patientId) query.patient = patientId;
-    if (paymentStatus) query.paymentStatus = paymentStatus;
+    if (patientId) where.patientId = patientId;
+    if (paymentStatus) where.paymentStatus = paymentStatus;
 
-    let invoices = await Invoice.find(query)
-      .populate('patient', 'patientId name phone email address')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name department' },
-      })
-      .sort({ createdAt: -1 });
+    let invoices = await Invoice.findAll({
+      where,
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+          attributes: ['id', 'patientId', 'name', 'phone', 'email', 'address'],
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'department'],
+            },
+          ],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
 
     if (search) {
       invoices = invoices.filter((inv) => {
@@ -49,12 +63,25 @@ const getInvoices = async (req, res, next) => {
 // @access  Private
 const getInvoiceById = async (req, res, next) => {
   try {
-    const invoice = await Invoice.findById(req.params.id)
-      .populate('patient')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name email phone' },
-      });
+    const invoice = await Invoice.findByPk(req.params.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'email', 'phone'],
+            },
+          ],
+        },
+      ],
+    });
 
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
@@ -113,13 +140,13 @@ const createInvoice = async (req, res, next) => {
       paymentStatus = 'Partially Paid';
     }
 
-    const count = await Invoice.countDocuments();
+    const count = await Invoice.count();
     const invoiceNumber = `INV-${new Date().getFullYear()}-${String(count + 1001).padStart(5, '0')}`;
 
     const invoice = await Invoice.create({
       invoiceNumber,
-      patient: patientId,
-      doctor: doctorId || null,
+      patientId,
+      doctorId: doctorId || null,
       items: calculatedItems,
       subTotal,
       discountPercent: Number(discountPercent),
@@ -132,12 +159,25 @@ const createInvoice = async (req, res, next) => {
       notes: notes || 'Thank you for choosing CarePulse Hospital.',
     });
 
-    const populated = await Invoice.findById(invoice._id)
-      .populate('patient')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name' },
-      });
+    const populated = await Invoice.findByPk(invoice.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name'],
+            },
+          ],
+        },
+      ],
+    });
 
     res.status(201).json({
       success: true,
@@ -155,7 +195,7 @@ const createInvoice = async (req, res, next) => {
 const recordPayment = async (req, res, next) => {
   try {
     const { amount, paymentMethod } = req.body;
-    const invoice = await Invoice.findById(req.params.id);
+    const invoice = await Invoice.findByPk(req.params.id);
 
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
@@ -192,7 +232,7 @@ const recordPayment = async (req, res, next) => {
 // @access  Private (Admin)
 const getFinancialStats = async (req, res, next) => {
   try {
-    const invoices = await Invoice.find({});
+    const invoices = await Invoice.findAll();
 
     const totalRevenue = invoices.reduce((acc, inv) => acc + (inv.paidAmount || 0), 0);
     const totalBilled = invoices.reduce((acc, inv) => acc + (inv.totalAmount || 0), 0);

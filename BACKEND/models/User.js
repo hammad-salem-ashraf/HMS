@@ -1,74 +1,83 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
 const bcrypt = require('bcryptjs');
+const { sequelize } = require('../config/db');
 
-const UserSchema = new mongoose.Schema(
+const User = sequelize.define(
+  'User',
   {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
     name: {
-      type: String,
-      required: [true, 'Please add a name'],
-      trim: true,
+      type: DataTypes.STRING,
+      allowNull: false,
+      validate: {
+        notEmpty: { msg: 'Please add a name' },
+      },
     },
     email: {
-      type: String,
-      required: [true, 'Please add an email'],
+      type: DataTypes.STRING,
+      allowNull: false,
       unique: true,
-      trim: true,
-      lowercase: true,
-      match: [
-        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
-        'Please add a valid email',
-      ],
+      validate: {
+        isEmail: { msg: 'Please add a valid email' },
+      },
     },
     password: {
-      type: String,
-      required: [true, 'Please add a password'],
-      minlength: 6,
-      select: false,
+      type: DataTypes.STRING,
+      allowNull: false,
+      validate: {
+        len: { min: 6, msg: 'Password must be at least 6 characters' },
+      },
     },
     role: {
-      type: String,
-      enum: ['Admin', 'Doctor', 'Receptionist', 'Patient'],
-      default: 'Patient',
+      type: DataTypes.ENUM('Admin', 'Doctor', 'Receptionist', 'Patient'),
+      defaultValue: 'Patient',
     },
     phone: {
-      type: String,
-      trim: true,
+      type: DataTypes.STRING,
     },
     avatar: {
-      type: String,
-      default: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
+      type: DataTypes.STRING,
+      defaultValue: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
     },
     avatarPublicId: {
-      type: String,
-      default: '',
+      type: DataTypes.STRING,
+      defaultValue: '',
     },
     department: {
-      type: String,
-      default: 'General',
+      type: DataTypes.STRING,
+      defaultValue: 'General',
     },
     status: {
-      type: String,
-      enum: ['Active', 'Inactive', 'On Leave'],
-      default: 'Active',
+      type: DataTypes.ENUM('Active', 'Inactive', 'On Leave'),
+      defaultValue: 'Active',
     },
   },
   {
     timestamps: true,
+    tableName: 'users',
+    hooks: {
+      beforeCreate: async (user) => {
+        if (user.password) {
+          const salt = await bcrypt.genSalt(10);
+          user.password = await bcrypt.hash(user.password, salt);
+        }
+      },
+      beforeUpdate: async (user) => {
+        if (user.changed('password')) {
+          const salt = await bcrypt.genSalt(10);
+          user.password = await bcrypt.hash(user.password, salt);
+        }
+      },
+    },
   }
 );
 
-// Encrypt password before saving
-UserSchema.pre('save', async function () {
-  if (!this.isModified('password')) {
-    return;
-  }
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
-});
-
-// Match entered password to hashed password in database
-UserSchema.methods.matchPassword = async function (enteredPassword) {
+User.prototype.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-module.exports = mongoose.model('User', UserSchema);
+module.exports = User;

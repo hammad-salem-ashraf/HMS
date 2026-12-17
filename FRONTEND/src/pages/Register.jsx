@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Activity, ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, Phone, User } from 'lucide-react';
+import { Activity, ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, Phone, User, Upload, X } from 'lucide-react';
 
 export const Register = ({ onNavigateLogin, onNavigateHome }) => {
   const { register } = useAuth();
@@ -15,17 +15,47 @@ export const Register = ({ onNavigateLogin, onNavigateHome }) => {
     age: '28',
     gender: 'Male',
     bloodGroup: 'O+',
+    avatar: null,
   });
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [avatarPreview, setAvatarPreview] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
       setSubmitting(true);
+      
+      let avatarUrl = null;
+      let avatarPublicId = null;
+
+      // Upload avatar if provided
+      if (formData.avatar) {
+        const formDataUpload = new FormData();
+        formDataUpload.append('file', formData.avatar);
+        formDataUpload.append('folder', 'avatars');
+        
+        try {
+          const uploadRes = await fetch('http://localhost:5000/api/upload', {
+            method: 'POST',
+            body: formDataUpload,
+          });
+          const uploadData = await uploadRes.json();
+          if (uploadData.success) {
+            avatarUrl = uploadData.data.url;
+            avatarPublicId = uploadData.data.publicId;
+          }
+        } catch (uploadErr) {
+          console.error('Avatar upload failed:', uploadErr);
+          // Continue registration even if avatar upload fails
+        }
+      }
+
       await register({
         ...formData,
+        avatar: avatarUrl,
+        avatarPublicId,
         age: Number(formData.age),
         role: 'Patient',
       });
@@ -38,6 +68,23 @@ export const Register = ({ onNavigateLogin, onNavigateHome }) => {
   };
 
   const update = (field) => (e) => setFormData({ ...formData, [field]: e.target.value });
+
+  const handleAvatarChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setFormData({ ...formData, avatar: file });
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setAvatarPreview(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const removeAvatar = () => {
+    setFormData({ ...formData, avatar: null });
+    setAvatarPreview(null);
+  };
 
   return (
     <div className="cp-auth">
@@ -67,6 +114,31 @@ export const Register = ({ onNavigateLogin, onNavigateHome }) => {
           <p className="cp-auth-sub">Book appointments online and access your prescriptions and medical files.</p>
 
           <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label">Profile picture</label>
+              <div className="cp-avatar-upload">
+                {avatarPreview ? (
+                  <div className="cp-avatar-preview">
+                    <img src={avatarPreview} alt="Avatar preview" />
+                    <button type="button" className="cp-avatar-remove" onClick={removeAvatar}>
+                      <X size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="cp-avatar-placeholder">
+                    <Upload size={32} />
+                    <span>Upload photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarChange}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
             <div className="form-group">
               <label className="form-label" htmlFor="reg-name">
                 Full name *

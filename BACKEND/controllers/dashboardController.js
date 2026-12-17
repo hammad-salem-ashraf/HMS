@@ -1,10 +1,5 @@
-const User = require('../models/User');
-const Doctor = require('../models/Doctor');
-const Patient = require('../models/Patient');
-const Appointment = require('../models/Appointment');
-const Prescription = require('../models/Prescription');
-const Invoice = require('../models/Invoice');
-const Bed = require('../models/Bed');
+const { User, Doctor, Patient, Appointment, Prescription, Invoice, Bed } = require('../models');
+const { Op } = require('sequelize');
 
 // @desc    Get dashboard metrics tailored by role
 // @route   GET /api/dashboard/stats
@@ -19,20 +14,28 @@ const getDashboardStats = async (req, res, next) => {
     const endOfToday = new Date(now.setHours(23, 59, 59, 999));
 
     if (role === 'Doctor') {
-      const doctorProfile = await Doctor.findOne({ user: req.user._id });
-      const doctorId = doctorProfile?._id;
+      const doctorProfile = await Doctor.findOne({ where: { userId: req.user.id } });
+      const doctorId = doctorProfile?.id;
 
       const [todayAppointments, totalAppointments, completedAppointments, prescriptionsCount] =
         await Promise.all([
-          Appointment.find({
-            doctor: doctorId,
-            appointmentDate: { $gte: startOfToday, $lte: endOfToday },
-          })
-            .populate('patient', 'name patientId phone age gender bloodGroup')
-            .sort({ tokenNumber: 1 }),
-          Appointment.countDocuments({ doctor: doctorId }),
-          Appointment.countDocuments({ doctor: doctorId, status: 'Completed' }),
-          Prescription.countDocuments({ doctor: doctorId }),
+          Appointment.findAll({
+            where: {
+              doctorId,
+              appointmentDate: { [Op.between]: [startOfToday, endOfToday] },
+            },
+            include: [
+              {
+                model: Patient,
+                as: 'patient',
+                attributes: ['id', 'name', 'patientId', 'phone', 'age', 'gender', 'bloodGroup'],
+              },
+            ],
+            order: [['tokenNumber', 'ASC']],
+          }),
+          Appointment.count({ where: { doctorId } }),
+          Appointment.count({ where: { doctorId, status: 'Completed' } }),
+          Prescription.count({ where: { doctorId } }),
         ]);
 
       return res.json({
@@ -53,25 +56,51 @@ const getDashboardStats = async (req, res, next) => {
     }
 
     if (role === 'Patient') {
-      const patientProfile = await Patient.findOne({ user: req.user._id });
-      const patientId = patientProfile?._id;
+      const patientProfile = await Patient.findOne({ where: { userId: req.user.id } });
+      const patientId = patientProfile?.id;
 
       const [myAppointments, myPrescriptions, myInvoices] = await Promise.all([
-        Appointment.find({ patient: patientId })
-          .populate({
-            path: 'doctor',
-            populate: { path: 'user', select: 'name avatar' },
-          })
-          .sort({ appointmentDate: -1 })
-          .limit(5),
-        Prescription.find({ patient: patientId })
-          .populate({
-            path: 'doctor',
-            populate: { path: 'user', select: 'name' },
-          })
-          .sort({ createdAt: -1 })
-          .limit(5),
-        Invoice.find({ patient: patientId }).sort({ issueDate: -1 }).limit(5),
+        Appointment.findAll({
+          where: { patientId },
+          include: [
+            {
+              model: Doctor,
+              as: 'doctor',
+              include: [
+                {
+                  model: User,
+                  as: 'user',
+                  attributes: ['id', 'name', 'avatar'],
+                },
+              ],
+            },
+          ],
+          order: [['appointmentDate', 'DESC']],
+          limit: 5,
+        }),
+        Prescription.findAll({
+          where: { patientId },
+          include: [
+            {
+              model: Doctor,
+              as: 'doctor',
+              include: [
+                {
+                  model: User,
+                  as: 'user',
+                  attributes: ['id', 'name'],
+                },
+              ],
+            },
+          ],
+          order: [['createdAt', 'DESC']],
+          limit: 5,
+        }),
+        Invoice.findAll({
+          where: { patientId },
+          order: [['issueDate', 'DESC']],
+          limit: 5,
+        }),
       ]);
 
       const unpaidInvoices = myInvoices.filter((i) => i.paymentStatus !== 'Paid');
@@ -105,22 +134,38 @@ const getDashboardStats = async (req, res, next) => {
       recentAppointments,
       invoices,
     ] = await Promise.all([
-      Patient.countDocuments(),
-      Doctor.countDocuments(),
-      Appointment.countDocuments({
-        appointmentDate: { $gte: startOfToday, $lte: endOfToday },
+      Patient.count(),
+      Doctor.count(),
+      Appointment.count({
+        where: {
+          appointmentDate: { [Op.between]: [startOfToday, endOfToday] },
+        },
       }),
-      Bed.countDocuments(),
-      Bed.countDocuments({ status: 'Occupied' }),
-      Appointment.find()
-        .populate('patient', 'name patientId')
-        .populate({
-          path: 'doctor',
-          populate: { path: 'user', select: 'name avatar' },
-        })
-        .sort({ createdAt: -1 })
-        .limit(6),
-      Invoice.find({}),
+      Bed.count(),
+      Bed.count({ where: { status: 'Occupied' } }),
+      Appointment.findAll({
+        include: [
+          {
+            model: Patient,
+            as: 'patient',
+            attributes: ['id', 'name', 'patientId'],
+          },
+          {
+            model: Doctor,
+            as: 'doctor',
+            include: [
+              {
+                model: User,
+                as: 'user',
+                attributes: ['id', 'name', 'avatar'],
+              },
+            ],
+          },
+        ],
+        order: [['createdAt', 'DESC']],
+        limit: 6,
+      }),
+      Invoice.findAll(),
     ]);
 
     const totalRevenue = invoices.reduce((acc, curr) => acc + (curr.paidAmount || 0), 0);

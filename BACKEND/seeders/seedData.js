@@ -1,19 +1,11 @@
-const mongoose = require('mongoose');
-const User = require('../models/User');
-const Doctor = require('../models/Doctor');
-const Patient = require('../models/Patient');
-const Appointment = require('../models/Appointment');
-const Prescription = require('../models/Prescription');
-const Invoice = require('../models/Invoice');
-const Bed = require('../models/Bed');
-const MedicalFile = require('../models/MedicalFile');
+const { User, Doctor, Patient, Appointment, Prescription, Invoice, Bed, MedicalFile } = require('../models');
 
 const seedData = async () => {
   try {
     // Existing database: only make sure the demo admin exists, never re-seed
-    const userCount = await User.countDocuments();
+    const userCount = await User.count();
     if (userCount > 0) {
-      const existingMunna = await User.findOne({ email: 'munna@gmail.com' });
+      const existingMunna = await User.findOne({ where: { email: 'munna@gmail.com' } });
       if (!existingMunna) {
         await User.create({
           name: 'Munna (Chief Admin)',
@@ -150,7 +142,7 @@ const seedData = async () => {
     for (const doc of doctorsData) {
       const u = await User.create(doc.user);
       const p = await Doctor.create({
-        user: u._id,
+        userId: u.id,
         ...doc.profile,
       });
       createdDoctors.push(p);
@@ -268,7 +260,7 @@ const seedData = async () => {
     for (const pat of patientsData) {
       const u = await User.create(pat.user);
       const p = await Patient.create({
-        user: u._id,
+        userId: u.id,
         ...pat.profile,
       });
       createdPatients.push(p);
@@ -291,15 +283,15 @@ const seedData = async () => {
     const createdBeds = [];
     for (const b of bedsData) {
       if (b.bedNumber === 'ICU-B01') {
-        b.currentPatient = createdPatients[2]._id; // Arthur Pendelton
-        b.attendingDoctor = createdDoctors[0]._id; // Dr. Sarah Jenkins
+        b.currentPatientId = createdPatients[2].id; // Arthur Pendelton
+        b.attendingDoctorId = createdDoctors[0].id; // Dr. Sarah Jenkins
         b.admittedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
       }
       const bedDoc = await Bed.create(b);
       createdBeds.push(bedDoc);
 
       if (b.bedNumber === 'ICU-B01') {
-        await Patient.findByIdAndUpdate(createdPatients[2]._id, { currentBed: bedDoc._id });
+        await Patient.update({ currentBedId: bedDoc.id }, { where: { id: createdPatients[2].id } });
       }
     }
 
@@ -307,8 +299,8 @@ const seedData = async () => {
     const appointmentsData = [
       {
         appointmentNumber: 'APT-10001',
-        patient: createdPatients[0]._id, // Alex Johnson
-        doctor: createdDoctors[0]._id, // Dr. Sarah Jenkins (Cardio)
+        patientId: createdPatients[0].id, // Alex Johnson
+        doctorId: createdDoctors[0].id, // Dr. Sarah Jenkins (Cardio)
         department: 'Cardiology',
         appointmentDate: new Date(),
         timeSlot: '09:00 AM - 10:00 AM',
@@ -321,8 +313,8 @@ const seedData = async () => {
       },
       {
         appointmentNumber: 'APT-10002',
-        patient: createdPatients[1]._id, // Sophia Martinez
-        doctor: createdDoctors[1]._id, // Dr. Robert Thorne (Neuro)
+        patientId: createdPatients[1].id, // Sophia Martinez
+        doctorId: createdDoctors[1].id, // Dr. Robert Thorne (Neuro)
         department: 'Neurology',
         appointmentDate: new Date(),
         timeSlot: '11:00 AM - 12:00 PM',
@@ -335,8 +327,8 @@ const seedData = async () => {
       },
       {
         appointmentNumber: 'APT-10003',
-        patient: createdPatients[3]._id, // Emily Chen
-        doctor: createdDoctors[2]._id, // Dr. Elena Rostova (Pediatrics)
+        patientId: createdPatients[3].id, // Emily Chen
+        doctorId: createdDoctors[2].id, // Dr. Elena Rostova (Pediatrics)
         department: 'Pediatrics',
         appointmentDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
         timeSlot: '02:00 PM - 03:00 PM',
@@ -358,9 +350,9 @@ const seedData = async () => {
     // 7. Create E-Prescriptions
     await Prescription.create({
       prescriptionId: 'RX-50001',
-      appointment: createdAppointments[0]._id,
-      patient: createdPatients[0]._id,
-      doctor: createdDoctors[0]._id,
+      appointmentId: createdAppointments[0].id,
+      patientId: createdPatients[0].id,
+      doctorId: createdDoctors[0].id,
       vitals: {
         bloodPressure: '128/84 mmHg',
         heartRate: '78 bpm',
@@ -396,8 +388,8 @@ const seedData = async () => {
     // 8. Create Invoices
     await Invoice.create({
       invoiceNumber: 'INV-2026-01001',
-      patient: createdPatients[0]._id,
-      doctor: createdDoctors[0]._id,
+      patientId: createdPatients[0].id,
+      doctorId: createdDoctors[0].id,
       items: [
         { description: 'Specialist Cardiology Consultation', category: 'Consultation', quantity: 1, unitPrice: 120, total: 120 },
         { description: '12-Lead Electrocardiogram (ECG)', category: 'Lab Test', quantity: 1, unitPrice: 85, total: 85 },
@@ -415,8 +407,8 @@ const seedData = async () => {
 
     await Invoice.create({
       invoiceNumber: 'INV-2026-01002',
-      patient: createdPatients[2]._id, // Arthur Pendelton (ICU)
-      doctor: createdDoctors[0]._id,
+      patientId: createdPatients[2].id, // Arthur Pendelton (ICU)
+      doctorId: createdDoctors[0].id,
       items: [
         { description: 'ICU Bed Stay (2 Days)', category: 'Room / Bed', quantity: 2, unitPrice: 450, total: 900 },
         { description: 'Intensive Nursing & Continuous Cardiac Telemetry', category: 'Nursing / Care', quantity: 2, unitPrice: 150, total: 300 },
@@ -435,8 +427,8 @@ const seedData = async () => {
 
     // 9. Create Sample Medical Files (Cloudinary Scans / Lab Reports)
     await MedicalFile.create({
-      patient: createdPatients[0]._id,
-      doctor: createdDoctors[0]._id,
+      patientId: createdPatients[0].id,
+      doctorId: createdDoctors[0].id,
       title: '12-Lead Resting Electrocardiogram (ECG)',
       category: 'Lab Report',
       fileUrl: 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&q=80&w=800',
@@ -447,8 +439,8 @@ const seedData = async () => {
     });
 
     await MedicalFile.create({
-      patient: createdPatients[2]._id,
-      doctor: createdDoctors[0]._id,
+      patientId: createdPatients[2].id,
+      doctorId: createdDoctors[0].id,
       title: 'Chest Radiograph (X-Ray PA View)',
       category: 'X-Ray / MRI Scan',
       fileUrl: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&q=80&w=800',

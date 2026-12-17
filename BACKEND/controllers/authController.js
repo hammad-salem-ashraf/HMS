@@ -1,8 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../config/jwt');
-const User = require('../models/User');
-const Doctor = require('../models/Doctor');
-const Patient = require('../models/Patient');
+const { User, Doctor, Patient } = require('../models');
 
 // Generate JWT Token
 const generateToken = (id) => {
@@ -19,7 +17,7 @@ const registerUser = async (req, res, next) => {
     const { name, email, password, role, phone, department, specialty } = req.body;
 
     // Check if user already exists
-    const userExists = await User.findOne({ email });
+    const userExists = await User.findOne({ where: { email } });
     if (userExists) {
       return res.status(400).json({ success: false, message: 'User already exists with this email' });
     }
@@ -35,10 +33,10 @@ const registerUser = async (req, res, next) => {
 
     // If registered as Patient, create associated Patient profile
     if (user.role === 'Patient') {
-      const patientCount = await Patient.countDocuments();
+      const patientCount = await Patient.count();
       const patientId = `PAT-${String(patientCount + 101).padStart(4, '0')}`;
       await Patient.create({
-        user: user._id,
+        userId: user.id,
         patientId: patientId,
         name: user.name,
         age: req.body.age || 30,
@@ -52,19 +50,19 @@ const registerUser = async (req, res, next) => {
     // If registered as Doctor
     if (user.role === 'Doctor') {
       await Doctor.create({
-        user: user._id,
+        userId: user.id,
         specialty: specialty || 'General Medicine',
         department: department || 'General Medicine',
         consultationFee: req.body.consultationFee || 60,
       });
     }
 
-    const token = generateToken(user._id);
+    const token = generateToken(user.id);
 
     res.status(201).json({
       success: true,
       data: {
-        _id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
@@ -90,8 +88,8 @@ const loginUser = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please provide email and password' });
     }
 
-    // Check user exists (include password for verification)
-    const user = await User.findOne({ email }).select('+password');
+    // Check user exists
+    const user = await User.findOne({ where: { email } });
     if (!user) {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
@@ -106,17 +104,17 @@ const loginUser = async (req, res, next) => {
     let patientProfile = null;
 
     if (user.role === 'Doctor') {
-      doctorProfile = await Doctor.findOne({ user: user._id });
+      doctorProfile = await Doctor.findOne({ where: { userId: user.id } });
     } else if (user.role === 'Patient') {
-      patientProfile = await Patient.findOne({ user: user._id });
+      patientProfile = await Patient.findOne({ where: { userId: user.id } });
     }
 
-    const token = generateToken(user._id);
+    const token = generateToken(user.id);
 
     res.json({
       success: true,
       data: {
-        _id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
@@ -139,20 +137,20 @@ const loginUser = async (req, res, next) => {
 // @access  Private
 const getMe = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user.id);
+    const user = await User.findByPk(req.user.id);
     let doctorProfile = null;
     let patientProfile = null;
 
     if (user.role === 'Doctor') {
-      doctorProfile = await Doctor.findOne({ user: user._id });
+      doctorProfile = await Doctor.findOne({ where: { userId: user.id } });
     } else if (user.role === 'Patient') {
-      patientProfile = await Patient.findOne({ user: user._id });
+      patientProfile = await Patient.findOne({ where: { userId: user.id } });
     }
 
     res.json({
       success: true,
       data: {
-        _id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
@@ -173,16 +171,17 @@ const getMe = async (req, res, next) => {
 // @access  Public
 const getDemoUsers = async (req, res, next) => {
   try {
-    const users = await User.find({
-      email: {
-        $in: [
+    const users = await User.findAll({
+      where: {
+        email: [
           'admin@carepulse.com',
           'sarah.cardio@carepulse.com',
           'reception@carepulse.com',
           'alex.johnson@example.com',
         ],
       },
-    }).select('name email role avatar department');
+      attributes: ['id', 'name', 'email', 'role', 'avatar', 'department'],
+    });
 
     res.json({
       success: true,
@@ -198,7 +197,7 @@ const getDemoUsers = async (req, res, next) => {
 // @access  Private
 const updateProfile = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user.id);
+    const user = await User.findByPk(req.user.id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -217,7 +216,7 @@ const updateProfile = async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        _id: updatedUser._id,
+        id: updatedUser.id,
         name: updatedUser.name,
         email: updatedUser.email,
         role: updatedUser.role,

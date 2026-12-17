@@ -1,6 +1,5 @@
-const Appointment = require('../models/Appointment');
-const Doctor = require('../models/Doctor');
-const Patient = require('../models/Patient');
+const { Appointment, Doctor, Patient, User } = require('../models');
+const { Op } = require('sequelize');
 
 // @desc    Get all appointments with filters
 // @route   GET /api/appointments
@@ -8,36 +7,51 @@ const Patient = require('../models/Patient');
 const getAppointments = async (req, res, next) => {
   try {
     const { doctorId, patientId, status, date, department } = req.query;
-    let query = {};
+    let where = {};
 
     // Role-based scoping if user is Doctor or Patient
     if (req.user && req.user.role === 'Doctor') {
-      const doc = await Doctor.findOne({ user: req.user._id });
-      if (doc) query.doctor = doc._id;
+      const doc = await Doctor.findOne({ where: { userId: req.user.id } });
+      if (doc) where.doctorId = doc.id;
     } else if (req.user && req.user.role === 'Patient') {
-      const pat = await Patient.findOne({ user: req.user._id });
-      if (pat) query.patient = pat._id;
+      const pat = await Patient.findOne({ where: { userId: req.user.id } });
+      if (pat) where.patientId = pat.id;
     }
 
-    if (doctorId) query.doctor = doctorId;
-    if (patientId) query.patient = patientId;
-    if (status) query.status = status;
-    if (department) query.department = department;
+    if (doctorId) where.doctorId = doctorId;
+    if (patientId) where.patientId = patientId;
+    if (status) where.status = status;
+    if (department) where.department = department;
 
     if (date) {
       const searchDate = new Date(date);
       const startOfDay = new Date(searchDate.setHours(0, 0, 0, 0));
       const endOfDay = new Date(searchDate.setHours(23, 59, 59, 999));
-      query.appointmentDate = { $gte: startOfDay, $lte: endOfDay };
+      where.appointmentDate = { [Op.between]: [startOfDay, endOfDay] };
     }
 
-    const appointments = await Appointment.find(query)
-      .populate('patient', 'patientId name age gender phone bloodGroup allergies')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name email avatar' },
-      })
-      .sort({ appointmentDate: -1, tokenNumber: 1 });
+    const appointments = await Appointment.findAll({
+      where,
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+          attributes: ['id', 'patientId', 'name', 'age', 'gender', 'phone', 'bloodGroup', 'allergies'],
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'email', 'avatar'],
+            },
+          ],
+        },
+      ],
+      order: [['appointmentDate', 'DESC'], ['tokenNumber', 'ASC']],
+    });
 
     res.json({
       success: true,
@@ -54,12 +68,25 @@ const getAppointments = async (req, res, next) => {
 // @access  Private
 const getAppointmentById = async (req, res, next) => {
   try {
-    const appointment = await Appointment.findById(req.params.id)
-      .populate('patient')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name email phone avatar' },
-      });
+    const appointment = await Appointment.findByPk(req.params.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'email', 'phone', 'avatar'],
+            },
+          ],
+        },
+      ],
+    });
 
     if (!appointment) {
       return res.status(404).json({ success: false, message: 'Appointment not found' });
@@ -92,15 +119,15 @@ const bookAppointment = async (req, res, next) => {
 
     // If user is a Patient, automatically assign their patient ID
     if (req.user && req.user.role === 'Patient' && !patientId) {
-      const pat = await Patient.findOne({ user: req.user._id });
+      const pat = await Patient.findOne({ where: { userId: req.user.id } });
       if (!pat) {
         return res.status(400).json({ success: false, message: 'Patient profile not found for this account' });
       }
-      patientId = pat._id;
+      patientId = pat.id;
     }
 
     // Verify doctor exists
-    const doctor = await Doctor.findById(doctorId);
+    const doctor = await Doctor.findByPk(doctorId);
     if (!doctor) {
       return res.status(404).json({ success: false, message: 'Doctor not found' });
     }
@@ -110,19 +137,21 @@ const bookAppointment = async (req, res, next) => {
     const endOfDay = new Date(new Date(appDate).setHours(23, 59, 59, 999));
 
     // Calculate queue token number for this doctor on this day
-    const existingCount = await Appointment.countDocuments({
-      doctor: doctorId,
-      appointmentDate: { $gte: startOfDay, $lte: endOfDay },
+    const existingCount = await Appointment.count({
+      where: {
+        doctorId,
+        appointmentDate: { [Op.between]: [startOfDay, endOfDay] },
+      },
     });
 
     const tokenNumber = existingCount + 1;
-    const totalAppointments = await Appointment.countDocuments();
+    const totalAppointments = await Appointment.count();
     const appointmentNumber = `APT-${String(totalAppointments + 1001).padStart(5, '0')}`;
 
     const appointment = await Appointment.create({
       appointmentNumber,
-      patient: patientId,
-      doctor: doctorId,
+      patientId,
+      doctorId,
       department: department || doctor.department,
       appointmentDate: appDate,
       timeSlot,
@@ -133,12 +162,26 @@ const bookAppointment = async (req, res, next) => {
       status: 'Scheduled',
     });
 
-    const populated = await Appointment.findById(appointment._id)
-      .populate('patient', 'name phone patientId')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name avatar' },
-      });
+    const populated = await Appointment.findByPk(appointment.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+          attributes: ['id', 'name', 'phone', 'patientId'],
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'avatar'],
+            },
+          ],
+        },
+      ],
+    });
 
     res.status(201).json({
       success: true,
@@ -155,7 +198,7 @@ const bookAppointment = async (req, res, next) => {
 // @access  Private
 const updateAppointment = async (req, res, next) => {
   try {
-    let appointment = await Appointment.findById(req.params.id);
+    let appointment = await Appointment.findByPk(req.params.id);
     if (!appointment) {
       return res.status(404).json({ success: false, message: 'Appointment not found' });
     }
@@ -169,12 +212,25 @@ const updateAppointment = async (req, res, next) => {
 
     await appointment.save();
 
-    const updated = await Appointment.findById(appointment._id)
-      .populate('patient')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name avatar' },
-      });
+    const updated = await Appointment.findByPk(appointment.id, {
+      include: [
+        {
+          model: Patient,
+          as: 'patient',
+        },
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'avatar'],
+            },
+          ],
+        },
+      ],
+    });
 
     res.json({
       success: true,
@@ -194,7 +250,7 @@ const getAvailableSlots = async (req, res, next) => {
     const { doctorId } = req.params;
     const { date } = req.query;
 
-    const doctor = await Doctor.findById(doctorId);
+    const doctor = await Doctor.findByPk(doctorId);
     if (!doctor) {
       return res.status(404).json({ success: false, message: 'Doctor not found' });
     }
@@ -214,11 +270,14 @@ const getAvailableSlots = async (req, res, next) => {
       const startOfDay = new Date(searchDate.setHours(0, 0, 0, 0));
       const endOfDay = new Date(searchDate.setHours(23, 59, 59, 999));
 
-      const booked = await Appointment.find({
-        doctor: doctorId,
-        appointmentDate: { $gte: startOfDay, $lte: endOfDay },
-        status: { $ne: 'Cancelled' },
-      }).select('timeSlot');
+      const booked = await Appointment.findAll({
+        where: {
+          doctorId,
+          appointmentDate: { [Op.between]: [startOfDay, endOfDay] },
+          status: { [Op.ne]: 'Cancelled' },
+        },
+        attributes: ['timeSlot'],
+      });
 
       bookedSlots = booked.map((b) => b.timeSlot);
     }

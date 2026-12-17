@@ -1,5 +1,5 @@
 const { uploadToCloudinary, deleteFromCloudinary } = require('../config/cloudinary');
-const MedicalFile = require('../models/MedicalFile');
+const { MedicalFile, Doctor, User } = require('../models');
 
 // @desc    Upload single file to Cloudinary (image or pdf)
 // @route   POST /api/upload
@@ -17,8 +17,8 @@ const uploadFile = async (req, res, next) => {
     let medicalDoc = null;
     if (req.body.patientId) {
       medicalDoc = await MedicalFile.create({
-        patient: req.body.patientId,
-        doctor: req.body.doctorId || null,
+        patientId: req.body.patientId,
+        doctorId: req.body.doctorId || null,
         title: req.body.title || req.file.originalname,
         category: req.body.category || 'Lab Report',
         fileUrl: result.url,
@@ -50,18 +50,28 @@ const uploadFile = async (req, res, next) => {
 const getMedicalFiles = async (req, res, next) => {
   try {
     const { patientId, category } = req.query;
-    let query = {};
+    let where = {};
 
-    if (patientId) query.patient = patientId;
-    if (category) query.category = category;
+    if (patientId) where.patientId = patientId;
+    if (category) where.category = category;
 
-    const files = await MedicalFile.find(query)
-      .populate('patient', 'name patientId phone')
-      .populate({
-        path: 'doctor',
-        populate: { path: 'user', select: 'name department' },
-      })
-      .sort({ createdAt: -1 });
+    const files = await MedicalFile.findAll({
+      where,
+      include: [
+        {
+          model: Doctor,
+          as: 'doctor',
+          include: [
+            {
+              model: User,
+              as: 'user',
+              attributes: ['id', 'name', 'department'],
+            },
+          ],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
 
     res.json({
       success: true,
@@ -78,7 +88,7 @@ const getMedicalFiles = async (req, res, next) => {
 // @access  Private
 const deleteMedicalFile = async (req, res, next) => {
   try {
-    const file = await MedicalFile.findById(req.params.id);
+    const file = await MedicalFile.findByPk(req.params.id);
     if (!file) {
       return res.status(404).json({ success: false, message: 'File record not found' });
     }
@@ -87,7 +97,7 @@ const deleteMedicalFile = async (req, res, next) => {
       await deleteFromCloudinary(file.cloudinaryPublicId);
     }
 
-    await file.deleteOne();
+    await file.destroy();
 
     res.json({
       success: true,

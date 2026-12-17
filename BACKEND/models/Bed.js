@@ -1,57 +1,66 @@
-const mongoose = require('mongoose');
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/db');
 
-const BedSchema = new mongoose.Schema(
+const Bed = sequelize.define(
+  'Bed',
   {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
     bedNumber: {
-      type: String,
+      type: DataTypes.STRING,
+      allowNull: false,
       unique: true,
-      required: true,
     },
     wardType: {
-      type: String,
-      enum: ['General Ward', 'Semi-Private', 'Private Deluxe', 'ICU', 'NICU', 'Emergency Room'],
-      required: true,
+      type: DataTypes.ENUM('General Ward', 'Semi-Private', 'Private Deluxe', 'ICU', 'NICU', 'Emergency Room'),
+      allowNull: false,
     },
     floor: {
-      type: String,
-      default: '1st Floor',
+      type: DataTypes.STRING,
+      defaultValue: '1st Floor',
     },
     roomNumber: {
-      type: String,
-      default: '101',
+      type: DataTypes.STRING,
+      defaultValue: '101',
     },
     dailyRate: {
-      type: Number,
-      required: true,
-      default: 150,
+      type: DataTypes.FLOAT,
+      allowNull: false,
+      defaultValue: 150,
     },
     status: {
-      type: String,
-      enum: ['Available', 'Occupied', 'Sanitizing / Maintenance', 'Reserved'],
-      default: 'Available',
+      type: DataTypes.ENUM('Available', 'Occupied', 'Sanitizing / Maintenance', 'Reserved'),
+      defaultValue: 'Available',
     },
-    currentPatient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Patient',
-      default: null,
+    currentPatientId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'patients',
+        key: 'id',
+      },
     },
-    attendingDoctor: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Doctor',
-      default: null,
+    attendingDoctorId: {
+      type: DataTypes.INTEGER,
+      references: {
+        model: 'doctors',
+        key: 'id',
+      },
     },
     admittedAt: {
-      type: Date,
-      default: null,
+      type: DataTypes.DATE,
     },
     notes: {
-      type: String,
-      default: '',
+      type: DataTypes.TEXT,
+      defaultValue: '',
     },
   },
   {
     timestamps: true,
+    tableName: 'beds',
   }
 );
 
-module.exports = mongoose.model('Bed', BedSchema);
+module.exports = Bed;
